@@ -1,104 +1,243 @@
 import json
+import os
 import subprocess
-import tkinter as tk
+import sys
 from pathlib import Path
-from tkinter import filedialog, messagebox
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+HARNESS_DIR = Path(__file__).resolve().parent
+SETTINGS_PATH = HARNESS_DIR / "util" / "settings.json"
+SESSIONS_DIR = HARNESS_DIR / "data" / "sessions"
+AGENT_SCRIPT = HARNESS_DIR / "agent.py"
+
+DARK_STYLESHEET = """
+QWidget {
+    background-color: #121212;
+    color: #E0E0E0;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+QGroupBox {
+    border: 1px solid #2C2C2C;
+    border-radius: 6px;
+    margin-top: 10px;
+    padding: 12px;
+    font-weight: bold;
+    color: #BBBBBB;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+}
+QLineEdit {
+    background-color: #1E1E1E;
+    border: 1px solid #333333;
+    border-radius: 4px;
+    padding: 6px 8px;
+    color: #FFFFFF;
+}
+QLineEdit:focus {
+    border: 1px solid #4A9EFF;
+}
+QPushButton {
+    background-color: #262626;
+    border: 1px solid #3A3A3A;
+    border-radius: 4px;
+    padding: 6px 14px;
+    color: #E0E0E0;
+}
+QPushButton:hover {
+    background-color: #323232;
+}
+QPushButton#StartBtn {
+    background-color: #1F6FEB;
+    border: 1px solid #388BFD;
+    color: #FFFFFF;
+    font-weight: bold;
+    font-size: 14px;
+    padding: 10px;
+}
+QPushButton#StartBtn:hover {
+    background-color: #388BFD;
+}
+"""
 
 
-class MainApp:
-    def __init__(self, root):
-        self.root = root
-        self.root.title("Agent Manager")
-        self.root.geometry("400x400")
+class AgentLauncher(QWidget):
+    def __init__(self):
+        super().__init__()
         self.launch_config = None
+        self.init_ui()
 
-        self.start_button = tk.Button(root, text="Start Agent", command=self.start_agent)
-        self.start_button.pack(pady=10)
+    def init_ui(self):
+        self.setWindowTitle("Agent Manager")
+        self.setMinimumWidth(520)
 
-        self.folder_label = tk.Label(root, text="Project Root Folder:", font=("Helvetica", 12))
-        self.folder_label.pack()
+        main_layout = QVBoxLayout(self)
+        main_layout.setSpacing(12)
 
-        self.folder_var = tk.StringVar()
-        self.folder_entry = tk.Entry(root, textvariable=self.folder_var, width=30)
-        self.folder_entry.pack(pady=5)
+        # --- Workspace Root Section ---
+        workspace_group = QGroupBox("Workspace Root")
+        workspace_layout = QHBoxLayout(workspace_group)
 
-        self.select_folder_button = tk.Button(root, text="Select Folder", command=self.select_folder)
-        self.select_folder_button.pack(pady=5)
+        self.folder_input = QLineEdit()
+        self.folder_input.setPlaceholderText("Select project directory to sandbox agent...")
+        self.folder_input.setText(str(Path.cwd()))
 
-        self.settings_button = tk.Button(root, text="Settings", command=self.open_settings)
-        self.settings_button.pack(pady=10)
+        browse_folder_btn = QPushButton("Browse...")
+        browse_folder_btn.clicked.connect(self.select_folder)
 
-        self.file_label = tk.Label(root, text="Choose Session File:", font=("Helvetica", 12))
-        self.file_label.pack()
+        workspace_layout.addWidget(self.folder_input)
+        workspace_layout.addWidget(browse_folder_btn)
+        main_layout.addWidget(workspace_group)
 
-        self.file_var = tk.StringVar()
-        self.file_entry = tk.Entry(root, textvariable=self.file_var, width=30)
-        self.file_entry.pack(pady=5)
+        # --- Session Section ---
+        session_group = QGroupBox("Session (Resume Existing or Create New)")
+        session_layout = QVBoxLayout(session_group)
 
-        self.select_file_button = tk.Button(root, text="Select File", command=self.select_file)
-        self.select_file_button.pack(pady=5)
+        # Row 1: Existing .jsonl file
+        existing_row = QHBoxLayout()
+        self.file_input = QLineEdit()
+        self.file_input.setPlaceholderText("Resume existing .jsonl session file...")
+        self.file_input.textChanged.connect(self._on_file_typed)
 
-        self.session_label = tk.Label(root, text="Session Name:", font=("Helvetica", 12))
-        self.session_label.pack()
+        browse_file_btn = QPushButton("Select File...")
+        browse_file_btn.clicked.connect(self.select_file)
 
-        self.session_var = tk.StringVar()
-        self.session_entry = tk.Entry(root, textvariable=self.session_var, width=30)
-        self.session_entry.pack(pady=5)
+        existing_row.addWidget(self.file_input)
+        existing_row.addWidget(browse_file_btn)
+        session_layout.addLayout(existing_row)
+
+        or_label = QLabel("— OR —")
+        or_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        or_label.setStyleSheet("color: #777777; font-size: 11px;")
+        session_layout.addWidget(or_label)
+
+        # Row 2: New/named session
+        self.session_input = QLineEdit()
+        self.session_input.setPlaceholderText("Enter session name (creates data/sessions/<name>.jsonl if missing)...")
+        self.session_input.textChanged.connect(self._on_name_typed)
+        session_layout.addWidget(self.session_input)
+
+        main_layout.addWidget(session_group)
+
+        # --- Actions Footer ---
+        footer_layout = QHBoxLayout()
+
+        settings_btn = QPushButton("Edit Settings")
+        settings_btn.clicked.connect(self.open_settings)
+
+        self.start_btn = QPushButton("Start Agent")
+        self.start_btn.setObjectName("StartBtn")
+        self.start_btn.clicked.connect(self.start_agent)
+
+        footer_layout.addWidget(settings_btn)
+        footer_layout.addWidget(self.start_btn, stretch=1)
+        main_layout.addLayout(footer_layout)
+
+    def _on_file_typed(self, text: str):
+        if text.strip() and self.session_input.text():
+            self.session_input.blockSignals(True)
+            self.session_input.clear()
+            self.session_input.blockSignals(False)
+
+    def _on_name_typed(self, text: str):
+        if text.strip() and self.file_input.text():
+            self.file_input.blockSignals(True)
+            self.file_input.clear()
+            self.file_input.blockSignals(False)
 
     def select_folder(self):
-        folder_path = filedialog.askdirectory()
+        folder_path = QFileDialog.getExistingDirectory(
+            self, "Select Project Root Folder", self.folder_input.text() or str(Path.cwd())
+        )
         if folder_path:
-            self.folder_var.set(folder_path)
+            self.folder_input.setText(folder_path)
 
     def select_file(self):
-        sessions_dir = Path("data/sessions")
-        sessions_dir.mkdir(parents=True, exist_ok=True)
-        file_path = filedialog.askopenfilename(
-            initialdir=str(sessions_dir),
-            title="Select Session File",
-            filetypes=(("JSONL files", "*.jsonl"), ("All files", "*.*")),
+        SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Session File",
+            str(SESSIONS_DIR),
+            "JSONL Files (*.jsonl);;All Files (*)",
         )
         if file_path:
-            self.file_var.set(file_path)
+            self.file_input.setText(file_path)
 
     def open_settings(self):
-        settings_path = Path("util/settings.json")
+        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if not SETTINGS_PATH.exists():
+            SETTINGS_PATH.write_text(
+                json.dumps(
+                    {
+                        "model": "qwen2.5-coder:7b",
+                        "options": {
+                            "temperature": 0.4,
+                            "num_ctx": 8192,
+                            "num_predict": 4096,
+                            "repeat_penalty": 1.06,
+                        },
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
         try:
-            subprocess.Popen(["notepad", str(settings_path)])
+            if os.name == "nt":
+                os.startfile(SETTINGS_PATH)
+            else:
+                subprocess.Popen(["xdg-open", str(SETTINGS_PATH)])
         except Exception as e:
-            messagebox.showerror("Error", f"Could not open settings file: {e}")
+            QMessageBox.critical(self, "Error", f"Could not open settings file:\n{e}")
 
     def start_agent(self):
-        root_path = self.folder_var.get().strip()
-        if not root_path:
-            messagebox.showwarning("Warning", "Please select a project root folder.")
+        root_str = self.folder_input.text().strip()
+        if not root_str:
+            QMessageBox.warning(self, "Missing Workspace", "Please select a project root folder.")
+            return
+
+        root_path = Path(root_str).expanduser().resolve()
+        if not root_path.is_dir():
+            QMessageBox.critical(self, "Invalid Directory", f"Workspace folder does not exist:\n{root_path}")
             return
 
         # 1. Load settings.json
-        settings_path = Path("util/settings.json")
         try:
-            with settings_path.open("r", encoding="utf-8") as f:
+            with SETTINGS_PATH.open("r", encoding="utf-8") as f:
                 settings = json.load(f)
         except Exception as e:
-            messagebox.showerror("Error", f"Could not load util/settings.json: {e}")
+            QMessageBox.critical(self, "Settings Error", f"Could not load {SETTINGS_PATH}:\n{e}")
             return
 
-        # 2. Resolve session file (existing file vs. session name)
-        selected_file = self.file_var.get().strip()
-        session_name = self.session_var.get().strip()
+        # 2. Resolve session file (existing file vs. named session)
+        selected_file = self.file_input.text().strip()
+        session_name = self.session_input.text().strip()
 
         if selected_file:
-            session_path = Path(selected_file)
-            if not session_path.exists():
-                messagebox.showerror("Error", f"Selected session file does not exist:\n{session_path}")
+            session_path = Path(selected_file).resolve()
+            if not session_path.is_file():
+                QMessageBox.critical(self, "Missing File", f"Selected session file does not exist:\n{session_path}")
                 return
         elif session_name:
-            # Strip .jsonl if the user typed it manually
             clean_name = session_name[:-6] if session_name.endswith(".jsonl") else session_name
-            session_path = Path("data/sessions") / f"{clean_name}.jsonl"
-            session_path.parent.mkdir(parents=True, exist_ok=True)
+            SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+            session_path = SESSIONS_DIR / f"{clean_name}.jsonl"
 
-            # Try opening; if missing, create it and then open
             try:
                 with session_path.open("r", encoding="utf-8"):
                     pass
@@ -107,21 +246,43 @@ class MainApp:
                 with session_path.open("r", encoding="utf-8"):
                     pass
         else:
-            messagebox.showwarning("Warning", "Please provide a session name or choose a session file.")
+            QMessageBox.warning(self, "Missing Session", "Please select a session file or enter a session name.")
             return
 
         result = {
-            "root": root_path,
+            "root": str(root_path),
             "settings": settings,
             "session": session_path.name,
         }
 
         self.launch_config = result
         print(json.dumps(result, indent=4))
-        return result
+
+        # 3. Launch agent.py with -r <root> and -l <session>
+        if not AGENT_SCRIPT.is_file():
+            QMessageBox.critical(self, "Error", f"Could not find agent script at:\n{AGENT_SCRIPT}")
+            return
+
+        cmd = [
+            sys.executable,
+            str(AGENT_SCRIPT),
+            "-r",
+            str(root_path),
+            "-l",
+            session_path.name,
+        ]
+
+        try:
+            creation_flags = subprocess.CREATE_NEW_CONSOLE if os.name == "nt" else 0
+            subprocess.Popen(cmd, cwd=str(HARNESS_DIR), creationflags=creation_flags)
+            self.close()
+        except Exception as e:
+            QMessageBox.critical(self, "Launch Error", f"Failed to start agent:\n{e}")
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = MainApp(root)
-    root.mainloop()
+    app = QApplication(sys.argv)
+    app.setStyleSheet(DARK_STYLESHEET)
+    window = AgentLauncher()
+    window.show()
+    sys.exit(app.exec())

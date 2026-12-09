@@ -23,7 +23,7 @@ def _resolve_safe_path(root: Path, user_path: str) -> Path:
         or "%" in user_path
         or re.match(r"^[a-zA-Z]:", user_path)
     ):
-        raise PermissionError(f"Access denied: '{user_path}' uses disallowed path expansion or drive letters.")
+        raise PermissionError(f"Access denied: '{user_path}' must be a relative path inside the project root (e.g., '.' or 'src/main.py').")
 
     # Strip accidental leading slashes so "/src/utils" stays inside root
     clean_rel = user_path.lstrip("/\\") or "."
