@@ -9,6 +9,9 @@ from util.memory import *
 OLLAMA_API = "http://localhost:11434/api/chat"
 MODEL = "qwen2.5-coder:7b"
 
+HARNESS_DIR = Path(__file__).resolve().parent
+SETTINGS_PATH = HARNESS_DIR / "util" / "settings.json"
+AGENT_MD_PATH = HARNESS_DIR / "AGENT.md"
 SETTINGS_PATH = Path("util/settings.json")
 
 # --- 2. System Instructions ---
@@ -56,6 +59,10 @@ def query_llm(messages: list) -> str:
 
 def run_agent_session(root: str = "./", load_file: str | None = None):
     """Manages an interactive session where user can continuously assign/refine tasks."""
+    workspace_root = Path(root).expanduser().resolve()
+    if not workspace_root.is_dir():
+        print(f"[Error] Workspace root does not exist: {workspace_root}")
+        return
     TOOL_REGISTRY = create_workspace_tools(root)
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
@@ -77,6 +84,7 @@ def run_agent_session(root: str = "./", load_file: str | None = None):
     else:
         session_id = generate_session_id()
 
+    print(f"Workspace Root: {workspace_root}")
     print(f"Session ID: {session_id}")
     print("=== Interactive Agent Session Started ===")
     print("Type your task below. Enter '/bye' at any prompt to exit.\n")

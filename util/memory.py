@@ -6,8 +6,12 @@ from typing import Any
 import uuid
 from datetime import datetime
 
-MEMORY_FILE = Path("data/MEMORY.md")
-SESSIONS_DIR = Path("data/sessions")
+HARNESS_DIR = Path(__file__).resolve().parent
+SETTINGS_PATH = HARNESS_DIR / "util" / "settings.json"
+AGENT_MD_PATH = HARNESS_DIR / "AGENT.md"
+DATA_DIR = HARNESS_DIR / "data"
+MEMORY_FILE = DATA_DIR / "MEMORY.md"
+SESSIONS_DIR = DATA_DIR / "sessions"
 
 def load_memory(max_lines: int = 50) -> str:
     if not MEMORY_FILE.exists():
