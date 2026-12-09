@@ -1,17 +1,18 @@
 from pathlib import Path
-import json
-import warnings
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 from typing import Any
 import uuid
-from datetime import datetime
+import warnings
 
-HARNESS_DIR = Path(__file__).resolve().parent
+HARNESS_DIR = Path(__file__).resolve().parent.parent
 SETTINGS_PATH = HARNESS_DIR / "util" / "settings.json"
 AGENT_MD_PATH = HARNESS_DIR / "AGENT.md"
 DATA_DIR = HARNESS_DIR / "data"
 MEMORY_FILE = DATA_DIR / "MEMORY.md"
 SESSIONS_DIR = DATA_DIR / "sessions"
+
 
 def load_memory(max_lines: int = 50) -> str:
     if not MEMORY_FILE.exists():
@@ -19,8 +20,9 @@ def load_memory(max_lines: int = 50) -> str:
     lines = MEMORY_FILE.read_text(encoding="utf-8").splitlines()
     return "\n".join(lines[:max_lines]).strip()
 
+
 def build_system_prompt(tool_schemas: list[dict], memory_text: str = "") -> str:
-    template = Path("AGENT.md").read_text(encoding="utf-8")
+    template = AGENT_MD_PATH.read_text(encoding="utf-8")
     memory_block = memory_text.strip() if memory_text.strip() else "No persistent notes recorded yet."
     return (
         template
