@@ -1,12 +1,10 @@
+import argparse
 import json
-import subprocess
 import requests
-import shutil
 from pathlib import Path
 from json_repair import repair_json
 from util.tools import *
 from util.memory import *
-import json
 
 OLLAMA_API = "http://localhost:11434/api/chat"
 MODEL = "qwen2.5-coder:7b"
@@ -15,9 +13,8 @@ SETTINGS_PATH = Path("util/settings.json")
 
 # --- 2. System Instructions ---
 SYSTEM_PROMPT = build_system_prompt(TOOL_SCHEMAS, load_memory())
-options = {"temperature": 0.4, "num_ctx": 8192, "num_predict": 4096, "repeat_penalty": 1.06,}
+options = {"temperature": 0.4, "num_ctx": 8192, "num_predict": 4096, "repeat_penalty": 1.06}
 
-# --- 3. The Agent Loop ---
 
 def set_options(settings_path: Path = SETTINGS_PATH) -> dict:
     """Loads Ollama options from util/settings.json, keeping defaults for missing keys."""
@@ -28,7 +25,6 @@ def set_options(settings_path: Path = SETTINGS_PATH) -> dict:
         with settings_path.open("r", encoding="utf-8") as f:
             data = json.load(f)
 
-        # Supports either a nested {"options": {...}} block or flat keys at top level
         loaded = data.get("options", data) if isinstance(data, dict) else {}
 
         for key in options:
@@ -40,7 +36,9 @@ def set_options(settings_path: Path = SETTINGS_PATH) -> dict:
 
     return options
 
+
 options = set_options()
+
 
 def query_llm(messages: list) -> str:
     """Sends current conversation state to Ollama."""
@@ -55,14 +53,31 @@ def query_llm(messages: list) -> str:
     response.raise_for_status()
     return response.json()["message"]["content"]
 
-def run_agent_session(root="./"):
+
+def run_agent_session(root: str = "./", load_file: str | None = None):
     """Manages an interactive session where user can continuously assign/refine tasks."""
     TOOL_REGISTRY = create_workspace_tools(root)
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-    session_id = generate_session_id()
-    print(f"Session ID: {session_id}")
+    if load_file:
+        # Handle accidental Git Bash backslash stripping (e.g., "datasessions2026...")
+        clean_name = load_file
+        if clean_name.startswith("datasessions"):
+            clean_name = clean_name.removeprefix("datasessions")
+        elif clean_name.startswith("sessions"):
+            clean_name = clean_name.removeprefix("sessions")
 
+        session_id = Path(clean_name).stem
+        history = load_session(session_id)
+        if history:
+            messages.extend(history)
+            print(f"[Resumed Session] Loaded {len(history)} messages from '{session_id}.jsonl'")
+        else:
+            print(f"[Warning] No existing logs found for '{session_id}.jsonl'. Starting fresh under this ID.")
+    else:
+        session_id = generate_session_id()
+
+    print(f"Session ID: {session_id}")
     print("=== Interactive Agent Session Started ===")
     print("Type your task below. Enter '/bye' at any prompt to exit.\n")
 
@@ -80,7 +95,8 @@ def run_agent_session(root="./"):
             print("\nExiting session. Goodbye!")
             break
 
-        # Append new user goal or follow-up to ongoing conversation
+        # Log and append new user goal or follow-up to ongoing conversation
+        append_action(step={"action": "user_prompt"}, result=user_input, session_id=session_id)
         messages.append({"role": "user", "content": f"User Goal: {user_input}"})
 
         # Inner loop: execute actions until the model emits 'final_answer' or hits max steps
@@ -98,10 +114,11 @@ def run_agent_session(root="./"):
                     repaired = repair_json(raw_response, return_objects=True)
                     if isinstance(repaired, dict):
                         decision = repaired
-                    else: 
+                    else:
                         raise ValueError
                 except Exception:
                     print(f"[Error] Failed to parse model output:\n{raw_response}")
+                    messages.append({"role": "assistant", "content": raw_response})
                     messages.append({
                         "role": "user",
                         "content": "Invalid output. You must return valid JSON with an 'action' field."
@@ -149,6 +166,7 @@ def run_agent_session(root="./"):
                 })
             else:
                 print(f"[Unknown Action] {action} | Raw output: {raw_response}")
+                messages.append({"role": "assistant", "content": raw_response})
                 messages.append({
                     "role": "user",
                     "content": (
@@ -160,7 +178,25 @@ def run_agent_session(root="./"):
         if not completed_step:
             print("[Warning] Reached max steps for this turn without 'final_answer'. You can provide feedback or ask it to continue.")
 
+
 # --- 4. Execution ---
 
 if __name__ == "__main__":
-    run_agent_session()
+    parser = argparse.ArgumentParser(description="Run the local autonomous coding agent.")
+    parser.add_argument(
+        "-l", "--load",
+        dest="session_file",
+        type=str,
+        default=None,
+        help="Session file or session ID to resume (e.g., my_session.jsonl)",
+    )
+    parser.add_argument(
+        "-r", "--root",
+        dest="root_dir",
+        type=str,
+        default="./",
+        help="Workspace root directory to sandbox the agent inside",
+    )
+    args = parser.parse_args()
+
+    run_agent_session(root=args.root_dir, load_file=args.session_file)

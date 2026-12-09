@@ -59,3 +59,40 @@ def generate_session_id() -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     short_hash = uuid.uuid4().hex[:6]
     return f"{timestamp}_{short_hash}"  # e.g., "20261126_121805_a4f91c"
+
+def load_session(session_id: str) -> list[dict]:
+    """Rebuilds the Ollama messages array from a saved .jsonl transcript."""
+    session_file = SESSIONS_DIR / f"{session_id}.jsonl"
+    if not session_file.exists():
+        return []
+
+    reconstructed = []
+    with session_file.open("r", encoding="utf-8") as f:
+        for line_no, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue  # Skip empty lines (e.g., freshly touched files)
+
+            try:
+                entry = json.loads(line)
+                step = entry["step"]
+                result = entry["result"]
+            except (json.JSONDecodeError, KeyError) as e:
+                warnings.warn(f"[memory.py] Skipping malformed line {line_no} in {session_file.name}: {e}")
+                continue
+
+            if step.get("action") == "user_prompt":
+                reconstructed.append({"role": "user", "content": f"User Goal: {result}"})
+            elif step.get("action") == "final_answer":
+                reconstructed.append({"role": "assistant", "content": json.dumps(step)})
+            else:
+                reconstructed.append({"role": "assistant", "content": json.dumps(step)})
+                reconstructed.append({
+                    "role": "user",
+                    "content": (
+                        f"<tool_execution name=\"{step.get('action')}\">\n"
+                        f"<output>\n{result}\n</output>\n"
+                        f"</tool_execution>"
+                    ),
+                })
+    return reconstructed

@@ -12,3 +12,4 @@ python agent.py
 
 # Inspiration
 This project was inspired by a curiosity of how agents worked. Additionally, due to recent cyber security issues regarding AI, this agent is made to always be secure by running locally, avoiding possible leaks
+
