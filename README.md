@@ -52,3 +52,6 @@ Click **Edit Settings** in the launcher to open `util/settings.json` and adjust 
 This project was inspired by a curiosity of how agents worked. Specifically, how system prompting, structured tool schemas, context budgeting, and memory persistence turn a stateless text generative into an iterative problem solver.
 Additionally, with growing privacy and cybersecurity concerns about sending proprietary codebases and credentials to third-party cloud APIs, this harness is designed to run locally with strict directory sandboxing so your code never leaves your machine.
 
+# **AI Disclosure**
+This project was made with the help of Gemini on research and coding.
+The frontend was almost entirely AI, but logic was made personally.
