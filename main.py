@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 from util.settings import get_installed_models, resolve_default_model
+from util.memory import generate_session_id
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -151,7 +152,7 @@ class AgentLauncher(QWidget):
 
         # Row 2: New/named session
         self.session_input = QLineEdit()
-        self.session_input.setPlaceholderText("Enter session name (creates data/sessions/<name>.jsonl if missing)...")
+        self.session_input.setPlaceholderText("Enter session name (leave blank to auto-generate timestamped ID)...")
         self.session_input.textChanged.connect(self._on_name_typed)
         session_layout.addWidget(self.session_input)
 
@@ -293,8 +294,12 @@ class AgentLauncher(QWidget):
                 with session_path.open("r", encoding="utf-8"):
                     pass
         else:
-            QMessageBox.warning(self, "Missing Session", "Please select a session file or enter a session name.")
-            return
+            clean_name = (
+                session_name[:-6] if session_name.endswith(".jsonl") else session_name
+            ) or generate_session_id()
+            SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+            session_path = SESSIONS_DIR / f"{clean_name}.jsonl"
+            session_path.touch(exist_ok=True)
 
         result = {
             "root": str(root_path),
