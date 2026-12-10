@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from util.settings import get_installed_models, check_model_status
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -16,6 +17,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QVBoxLayout,
     QWidget,
+    QComboBox,
 )
 
 HARNESS_DIR = Path(__file__).resolve().parent
@@ -89,6 +91,23 @@ class AgentLauncher(QWidget):
 
         main_layout = QVBoxLayout(self)
         main_layout.setSpacing(12)
+
+        # Choose a model
+        model_group = QGroupBox("Ollama Model")
+        model_layout = QHBoxLayout(model_group)
+
+        self.model_combo = QComboBox()
+        self.model_combo.setEditable(True)  # Lets users pick from dropdown OR type any Ollama tag
+        self.model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+
+        refresh_models_btn = QPushButton("Refresh")
+        refresh_models_btn.clicked.connect(self.refresh_models)
+
+        model_layout.addWidget(self.model_combo, stretch=1)
+        model_layout.addWidget(refresh_models_btn)
+        main_layout.addWidget(model_group)
+
+        self.refresh_models()
 
         # --- Workspace Root Section ---
         workspace_group = QGroupBox("Workspace Root")
@@ -205,6 +224,23 @@ class AgentLauncher(QWidget):
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Could not open settings file:\n{e}")
 
+    def refresh_models(self):
+        current_text = self.model_combo.currentText().strip()
+        installed = get_installed_models()
+
+        self.model_combo.clear()
+        if installed:
+            self.model_combo.addItems(installed)
+            # Restore previous selection or default to saved model in settings.json
+            if current_text in installed:
+                self.model_combo.setCurrentText(current_text)
+            elif SETTINGS_PATH.exists():
+                saved_model = json.loads(SETTINGS_PATH.read_text(encoding="utf-8")).get("model", "")
+                if saved_model in installed:
+                    self.model_combo.setCurrentText(saved_model)
+        else:
+            self.model_combo.setEditText("qwen2.5-coder:7b")
+
     def start_agent(self):
         root_str = self.folder_input.text().strip()
         if not root_str:
@@ -263,6 +299,13 @@ class AgentLauncher(QWidget):
             QMessageBox.critical(self, "Error", f"Could not find agent script at:\n{AGENT_SCRIPT}")
             return
 
+        selected_model = self.model_combo.currentText().strip() or "qwen2.5-coder:7b"
+        settings["model"] = selected_model
+
+        # Save chosen model back to settings.json so CLI runs also remember it
+        with SETTINGS_PATH.open("w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2)
+
         cmd = [
             sys.executable,
             str(AGENT_SCRIPT),
@@ -270,6 +313,8 @@ class AgentLauncher(QWidget):
             str(root_path),
             "-l",
             session_path.name,
+            "-m",
+            selected_model,
         ]
 
         try:

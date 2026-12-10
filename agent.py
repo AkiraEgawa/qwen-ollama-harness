@@ -5,9 +5,10 @@ from pathlib import Path
 from json_repair import repair_json
 from util.tools import *
 from util.memory import *
+from util.settings import check_model_status
 
 OLLAMA_API = "http://localhost:11434/api/chat"
-MODEL = "qwen2.5-coder:7b"
+DEFAULT_MODEL = "qwen2.5-coder:7b"
 
 HARNESS_DIR = Path(__file__).resolve().parent
 SETTINGS_PATH = HARNESS_DIR / "util" / "settings.json"
@@ -42,11 +43,22 @@ def set_options(settings_path: Path = SETTINGS_PATH) -> dict:
 
 options = set_options()
 
+def get_configured_model(settings_path: Path = SETTINGS_PATH) -> str:
+    """Reads top-level 'model' from util/settings.json, falling back to DEFAULT_MODEL."""
+    if settings_path.exists():
+        try:
+            with settings_path.open("r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("model"):
+                return str(data["model"]).strip()
+        except Exception:
+            pass
+    return DEFAULT_MODEL
 
-def query_llm(messages: list) -> str:
+def query_llm(messages: list, model: str) -> str:
     """Sends current conversation state to Ollama."""
     payload = {
-        "model": MODEL,
+        "model": model,
         "messages": messages,
         "format": "json",
         "stream": False,
@@ -57,8 +69,10 @@ def query_llm(messages: list) -> str:
     return response.json()["message"]["content"]
 
 
-def run_agent_session(root: str = "./", load_file: str | None = None):
+def run_agent_session(root: str = "./", load_file: str | None = None, model: str | None = None):
     """Manages an interactive session where user can continuously assign/refine tasks."""
+    active_model = model or get_configured_model()
+
     workspace_root = Path(root).expanduser().resolve()
     if not workspace_root.is_dir():
         print(f"[Error] Workspace root does not exist: {workspace_root}")
@@ -83,6 +97,21 @@ def run_agent_session(root: str = "./", load_file: str | None = None):
             print(f"[Warning] No existing logs found for '{session_id}.jsonl'. Starting fresh under this ID.")
     else:
         session_id = generate_session_id()
+
+    status = check_model_status(active_model)
+
+    if not status["ollama_online"]:
+        print(f"[Error] Cannot reach Ollama at {OLLAMA_API}: {status['error']}")
+        return
+
+    if not status["installed"]:
+        print(f"[Error] Model '{active_model}' is not pulled locally. Run: ollama pull {active_model}")
+        return
+
+    if status["running"]:
+        print(f"[Model Ready] '{active_model}' is currently loaded in memory.")
+    else:
+        print(f"[Model Cold] '{active_model}' is installed and will load on first prompt.")
 
     print(f"Workspace Root: {workspace_root}")
     print(f"Session ID: {session_id}")
@@ -205,6 +234,18 @@ if __name__ == "__main__":
         default="./",
         help="Workspace root directory to sandbox the agent inside",
     )
+
+    parser.add_argument(
+        "-m", "--model",
+        dest="model_name",
+        type=str,
+        default=None,
+        help="Ollama model tag to use (e.g., qwen2.5-coder:7b)",
+    )
     args = parser.parse_args()
 
-    run_agent_session(root=args.root_dir, load_file=args.session_file)
+    run_agent_session(
+        root=args.root_dir,
+        load_file=args.session_file,
+        model=args.model_name,
+    )

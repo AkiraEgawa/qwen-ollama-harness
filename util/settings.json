@@ -1,6 +1,7 @@
 {
-    "theme": "dark",
-    "language": "English",
-    "notifications": true,
-    "test": "HELLO WORLD!"
+  "temperature": 0.4,
+  "num_ctx": 8192,
+  "num_predict": 4096,
+  "repeat_penalty": 1.06,
+  "model": "huihui_ai/qwen2.5-abliterate:7b"
 }
