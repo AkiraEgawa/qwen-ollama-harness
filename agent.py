@@ -105,8 +105,12 @@ def run_agent_session(root: str = "./", load_file: str | None = None, model: str
         return
 
     if not status["installed"]:
-        print(f"[Error] Model '{active_model}' is not pulled locally. Run: ollama pull {active_model}")
-        return
+        choice = input(f"Model '{active_model}' is not installed locally. Pull it now? [y/N] > ").strip().lower()
+        if choice == "y":
+            subprocess.run(["ollama", "pull", active_model], check=True)
+        else:
+            print("Aborted. Run 'ollama list' to see installed models.")
+            return
 
     if status["running"]:
         print(f"[Model Ready] '{active_model}' is currently loaded in memory.")

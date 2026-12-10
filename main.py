@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from util.settings import get_installed_models, check_model_status
+from util.settings import get_installed_models, resolve_default_model
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -99,6 +99,9 @@ class AgentLauncher(QWidget):
         self.model_combo = QComboBox()
         self.model_combo.setEditable(True)  # Lets users pick from dropdown OR type any Ollama tag
         self.model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.model_combo.lineEdit().setPlaceholderText(
+            "No models found — type a tag to pull (e.g. qwen2.5-coder:7b)"
+        )
 
         refresh_models_btn = QPushButton("Refresh")
         refresh_models_btn.clicked.connect(self.refresh_models)
@@ -228,7 +231,9 @@ class AgentLauncher(QWidget):
         current_text = self.model_combo.currentText().strip()
         installed = get_installed_models()
 
+        self.model_combo.blockSignals(True)
         self.model_combo.clear()
+
         if installed:
             self.model_combo.addItems(installed)
             # Restore previous selection or default to saved model in settings.json
@@ -238,8 +243,14 @@ class AgentLauncher(QWidget):
                 saved_model = json.loads(SETTINGS_PATH.read_text(encoding="utf-8")).get("model", "")
                 if saved_model in installed:
                     self.model_combo.setCurrentText(saved_model)
+            chosen = resolve_default_model(installed, SETTINGS_PATH, current_text=current_text)
+            if chosen:
+                self.model_combo.setCurrentText(chosen)
         else:
-            self.model_combo.setEditText("qwen2.5-coder:7b")
+            # Leave currentText empty so lineEdit().placeholderText() displays cleanly
+            self.model_combo.setCurrentIndex(-1)
+            self.model_combo.clearEditText()
+        self.model_combo.blockSignals(False)
 
     def start_agent(self):
         root_str = self.folder_input.text().strip()
@@ -299,7 +310,17 @@ class AgentLauncher(QWidget):
             QMessageBox.critical(self, "Error", f"Could not find agent script at:\n{AGENT_SCRIPT}")
             return
 
-        selected_model = self.model_combo.currentText().strip() or "qwen2.5-coder:7b"
+        selected_model = self.model_combo.currentText().strip()
+
+        if not selected_model:
+            QMessageBox.warning(
+                self,
+                "No Model Selected",
+                "No local Ollama models were detected and no model tag was entered.\n"
+                "Pull a model with 'ollama pull <model>' or type a model tag to download.",
+            )
+            return
+        
         settings["model"] = selected_model
 
         # Save chosen model back to settings.json so CLI runs also remember it

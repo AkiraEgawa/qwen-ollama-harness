@@ -20,11 +20,12 @@ To run this project, you need:
   - `PyQt6` (`>= 6.7.0`): Powers the desktop launcher GUI.
   - **Python Standard Library:** Uses `argparse`, `datetime`, `json`, `os`, `pathlib`, `re`, `shlex`, `shutil`, `subprocess`, `sys`, `typing`, `uuid`, and `warnings` (all built into Python).
 
-[IMPORTANT] **External Library Installation** Verify your Python version, install dependencies from `requirements.txt`, and make sure Ollama has the model downloaded before launching:
+[IMPORTANT] **External Library Installation** Verify your Python version, install dependencies from `requirements.txt`, and make sure Ollama is running locally with at least one model pulled (e.g., `qwen2.5-coder:7b` is recommended for coding tasks, though any local Ollama model works):
 ```bash
 python --version
 pip install -r requirements.txt
-ollama pull qwen2.5-coder:7b
+ollama list # Checks your pre-installed models
+# Optional: ollama pull qwen2.5-coder:7b
 ```
 
 ## Running
@@ -36,9 +37,9 @@ python main.py
 
 **CLI Alternative**: You can skip the GUi and launc the agent directly from your terminal
 ```bash
-python agent.py --root <root_directory> --load <session_file>
+python agent.py --root <root_directory> --load <session_file> --model <model_name>
 ```
-Both `--root` (`-r`) and `--load` (`-l`) are optional—omitting them defaults the workspace to the current directory and generates a fresh timestamped session ID.
+The arguments `--root` (`-r`), `--load` (`-l`), and `--model` (`-m`) are all optional—omitting them defaults the workspace to the current directory and generates a fresh timestamped session ID, with the model defaulting to qwen2.5-coder:7b.
 
 ### **Step 2: Configure your Settings**
 1. Click **Browse...** under **Workspace Root** to select the project directory the agent is allowed to operate in

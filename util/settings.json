@@ -3,5 +3,5 @@
   "num_ctx": 8192,
   "num_predict": 4096,
   "repeat_penalty": 1.06,
-  "model": "huihui_ai/qwen2.5-abliterate:7b"
+  "model": "qwen2.5-coder:7b"
 }
